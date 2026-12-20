@@ -14,4 +14,4 @@ Elles viennent de l'interface des mods, pas du code de ce mod :
 
 ## Installer
 
-Copier ce dossier dans le dossier des mods de la session, ou lancer Claude Code avec `--plugin-dir <ce dossier>`. Il faut `adb` (Android Studio) et un émulateur démarré.
+Copier ce dossier dans le dossier des mods de la session, ou lancer Claude Code avec `--plugin-dir <ce dossier>`. Il faut un émulateur démarré et `adb` dans le `PATH` (il est dans le dossier `platform-tools` du SDK Android, par exemple `~/Library/Android/sdk/platform-tools` sur Mac).
