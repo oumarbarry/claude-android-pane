@@ -138,6 +138,44 @@
     pointer-events: none;
   }
 
+  /* Menu des appareils, ouvert à gauche de la barre */
+  #tools { position: relative; }
+  #devices {
+    position: absolute;
+    top: 0; right: calc(100% + 8px);
+    width: 260px;
+    max-height: calc(100vh - 32px);
+    overflow: auto;
+    padding: 6px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    box-shadow: 0 8px 24px rgb(0 0 0 / .18);
+    z-index: 2;
+  }
+  #devices[hidden] { display: none; }
+  #devices h2 { margin: 4px 8px 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  #devices button {
+    width: 100%; height: auto;
+    display: grid;
+    place-items: center start;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 0 8px;
+    padding: 7px 8px;
+    border: 0; border-radius: 8px;
+    background: none; color: var(--ink);
+    text-align: left; font: inherit; cursor: pointer;
+  }
+  #devices button:hover:not(:disabled) { background: var(--hover); }
+  #devices button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  #devices button:disabled { cursor: default; opacity: .55; }
+  #devices .name { font-weight: 500; }
+  #devices .detail { grid-column: 1; font-size: 12px; color: var(--muted); }
+  #devices .check { grid-row: 1 / span 2; grid-column: 2; justify-self: end; color: var(--accent); visibility: hidden; }
+  #devices [aria-checked="true"] .check { visibility: visible; }
+  #devices .empty { margin: 4px 8px 8px; color: var(--muted); font-size: 12px; }
+
   #toast {
     position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
     padding: 8px 14px; border-radius: 8px;
@@ -158,6 +196,11 @@
 </main>
 
 <aside id="tools" aria-label="Commandes du téléphone">
+  <button data-action="devices" data-tip="Changer d’appareil" aria-label="Changer d’appareil" aria-haspopup="menu" aria-expanded="false" aria-controls="devices">
+    <svg viewBox="0 0 24 24"><rect x="4" y="3" width="10" height="17" rx="2"/><path d="M8 17h2"/><path d="M17 9l3 3-3 3"/></svg>
+  </button>
+  <div id="devices" role="menu" aria-label="Appareils" hidden></div>
+  <hr>
   <button data-key="26" data-tip="Marche / arrêt" aria-label="Marche / arrêt">
     <svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg>
   </button>
@@ -272,6 +315,8 @@ function send(data) {
 function showStatus(s) {
   connected = s.state === 'connected'
   document.title = connected ? s.device : 'Android'
+  devicesButton.dataset.tip = connected ? `${s.device} : changer d’appareil` : 'Changer d’appareil'
+  if (!devicesMenu.hidden) send(JSON.stringify({ type: 'devices' }))
   overlay.classList.toggle('error', s.state === 'error')
   if (!connected) {
     overlay.hidden = false
@@ -290,6 +335,7 @@ function connectBridge() {
     const msg = JSON.parse(e.data)
     if (msg.type === 'status') showStatus(msg)
     if (msg.type === 'toast') toast(msg.message)
+    if (msg.type === 'devices') renderDevices(msg.list, msg.current)
   }
   ws.onclose = () => {
     showStatus({ state: 'error', message: 'Le pont local est arrêté. Relance-le : bun viewer/server.ts' })
@@ -530,7 +576,78 @@ keys.addEventListener('compositionend', e => {
 
 // ---------- Barre d'outils
 
+// ---------- Menu des appareils
+
+const devicesButton = document.querySelector('[data-action="devices"]')
+const devicesMenu = document.getElementById('devices')
+let devicesTimer = null
+
+let lastDevices = ''
+function renderDevices(list, current) {
+  const key = JSON.stringify([list, current])
+  if (key === lastDevices) return // redessiner casserait le survol et le focus
+  lastDevices = key
+  devicesMenu.replaceChildren()
+  const title = document.createElement('h2')
+  title.textContent = 'Appareils'
+  devicesMenu.append(title)
+  if (list.length === 0) {
+    const empty = document.createElement('p')
+    empty.className = 'empty'
+    empty.textContent = 'Aucun émulateur ni téléphone. Crée un émulateur dans Android Studio (Device Manager) ou branche un téléphone.'
+    devicesMenu.append(empty)
+  }
+  for (const d of list) {
+    const item = document.createElement('button')
+    item.setAttribute('role', 'menuitemradio')
+    item.setAttribute('aria-checked', String(d.id === current))
+    item.disabled = d.state === 'blocked'
+    item.dataset.id = d.id
+    const name = document.createElement('span')
+    name.className = 'name'
+    name.textContent = d.label
+    const detail = document.createElement('span')
+    detail.className = 'detail'
+    detail.textContent = d.detail
+    const check = document.createElement('span')
+    check.className = 'check'
+    check.setAttribute('aria-hidden', 'true')
+    check.textContent = '✓'
+    item.append(name, check, detail)
+    devicesMenu.append(item)
+  }
+}
+
+function toggleDevices(open = devicesMenu.hidden) {
+  devicesMenu.hidden = !open
+  devicesButton.setAttribute('aria-expanded', String(open))
+  clearInterval(devicesTimer)
+  if (!open) return void (lastDevices = '')
+  // Jamais la liste d'avant : un appareil a pu s'allumer ou s'éteindre entre-temps.
+  devicesMenu.replaceChildren(Object.assign(document.createElement('p'), { className: 'empty', textContent: 'Recherche des appareils…' }))
+  send(JSON.stringify({ type: 'devices' }))
+  devicesTimer = setInterval(() => send(JSON.stringify({ type: 'devices' })), 2000) // états en direct
+}
+
+devicesMenu.addEventListener('click', e => {
+  const item = e.target.closest('button[data-id]')
+  if (!item || item.disabled) return
+  send(JSON.stringify({ type: 'select', id: item.dataset.id }))
+  toggleDevices(false)
+})
+document.addEventListener('pointerdown', e => {
+  if (!devicesMenu.hidden && !devicesMenu.contains(e.target) && !devicesButton.contains(e.target)) toggleDevices(false)
+})
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !devicesMenu.hidden) {
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    toggleDevices(false)
+  }
+}, true)
+
 const ACTIONS = {
+  devices: () => toggleDevices(),
   rotate: () => send(JSON.stringify({ type: 'rotate' })),
   notifications: () => send(Uint8Array.of(MSG.EXPAND_NOTIFICATIONS)),
   screenshot: () => send(JSON.stringify({ type: 'screenshot' })),

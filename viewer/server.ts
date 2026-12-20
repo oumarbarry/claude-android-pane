@@ -6,6 +6,7 @@
 //
 // Lancer : bun viewer/server.ts   (port 8790, ou PORT=...)
 
+import { spawn } from 'node:child_process'
 import { connect, type Socket } from 'node:net'
 import { existsSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -27,6 +28,15 @@ const ADB =
     process.env.ANDROID_SDK_ROOT && join(process.env.ANDROID_SDK_ROOT, 'platform-tools/adb'),
     join(HOME, 'Library/Android/sdk/platform-tools/adb'),
   ]) ?? 'adb'
+
+const EMULATOR =
+  firstExisting([
+    process.env.ANDROID_HOME && join(process.env.ANDROID_HOME, 'emulator/emulator'),
+    process.env.ANDROID_SDK_ROOT && join(process.env.ANDROID_SDK_ROOT, 'emulator/emulator'),
+    join(HOME, 'Library/Android/sdk/emulator/emulator'),
+  ]) ?? 'emulator'
+
+const AVD_HOME = process.env.ANDROID_AVD_HOME ?? join(HOME, '.android/avd')
 
 const SERVER_JAR = firstExisting([
   process.env.SCRCPY_SERVER_PATH,
@@ -151,26 +161,157 @@ function broadcast(packet: Buffer, kind: 'meta' | 'key' | 'delta') {
   }
 }
 
-async function pickDevice(): Promise<string> {
-  if (process.env.ANDROID_SERIAL) return process.env.ANDROID_SERIAL
-  const out = await run([ADB, 'devices'])
-  const ready = out
+// ---------- Appareils : émulateurs (allumés ou non) et téléphones branchés
+
+type Device = {
+  id: string // numéro de série adb, ou « avd:<nom> » pour un émulateur éteint
+  label: string
+  detail: string
+  state: 'on' | 'off' | 'booting' | 'blocked'
+}
+
+type Attached = { serial: string; state: string; model?: string }
+
+async function adbDevices(): Promise<Attached[]> {
+  const out = await run([ADB, 'devices', '-l'])
+  return out
     .split('\n')
     .slice(1)
-    .map(line => line.trim().split(/\s+/))
-    .filter(([, state]) => state === 'device')
-    .map(([serial]) => serial!)
+    .map(line => line.trim())
+    .filter(Boolean)
+    .map(line => {
+      const [serial, state, ...rest] = line.split(/\s+/)
+      const model = rest.find(x => x.startsWith('model:'))?.slice(6).replace(/_/g, ' ')
+      return { serial: serial!, state: state!, model }
+    })
+}
+
+async function listAvds(): Promise<string[]> {
+  const out = await run([EMULATOR, '-list-avds']).catch(() => '')
+  return out.split('\n').map(l => l.trim()).filter(l => /^[\w.-]+$/.test(l))
+}
+
+async function runningAvdName(serial: string): Promise<string | undefined> {
+  const out = await run([ADB, '-s', serial, 'emu', 'avd', 'name']).catch(() => '')
+  return out.split('\n')[0]?.trim() || undefined
+}
+
+// Le nom affiché dans Android Studio (« Pixel 7 API 36 »), sinon le nom technique.
+async function avdLabel(name: string): Promise<string> {
+  const config = await Bun.file(join(AVD_HOME, `${name}.avd`, 'config.ini')).text().catch(() => '')
+  return config.match(/^avd\.ini\.displayname\s*=\s*(.+)$/m)?.[1]?.trim() || name.replace(/_/g, ' ')
+}
+
+const booting = new Map<string, string>() // émulateur lancé d'ici -> son numéro de série
+const labels = new Map<string, string>() // numéro de série -> nom affiché, pour parler d'un appareil disparu
+
+async function listDevices(): Promise<Device[]> {
+  const [avds, attached] = await Promise.all([listAvds(), adbDevices()])
+  const running = new Set<string>()
+  // En parallèle : chaque question à adb prend environ 0,2 s.
+  const devices: Device[] = await Promise.all(
+    attached.map(async (d): Promise<Device> => {
+      const isOn = d.state === 'device'
+      if (d.serial.startsWith('emulator-')) {
+        const [avd, ready] = await Promise.all([runningAvdName(d.serial), isOn && bootCompleted(d.serial)])
+        if (avd) running.add(avd)
+        return {
+          id: d.serial,
+          label: avd ? await avdLabel(avd) : d.serial,
+          detail: ready ? 'Émulateur allumé' : 'Démarrage…',
+          state: ready ? 'on' : 'booting',
+        }
+      }
+      return {
+        id: d.serial,
+        label: d.model ?? d.serial,
+        detail: isOn ? 'Téléphone branché' : d.state === 'unauthorized' ? 'Autorise le débogage USB sur le téléphone' : `Indisponible (${d.state})`,
+        state: isOn ? 'on' : 'blocked',
+      }
+    }),
+  )
+  for (const avd of avds) {
+    if (running.has(avd)) continue
+    const isStarting = booting.has(avd)
+    devices.push({ id: `avd:${avd}`, label: await avdLabel(avd), detail: isStarting ? 'Démarrage…' : 'Éteint', state: isStarting ? 'booting' : 'off' })
+  }
+  return devices
+}
+
+async function bootCompleted(serial: string): Promise<boolean> {
+  const out = await run([ADB, '-s', serial, 'shell', 'getprop', 'sys.boot_completed']).catch(() => '')
+  return out.trim() === '1'
+}
+
+// Pas une erreur : l'appareil choisi n'est pas encore prêt, on réessaie.
+class Waiting extends Error {}
+
+let wantedSerial: string | null = process.env.ANDROID_SERIAL ?? null
+let switching = false
+let wakeLoop = () => {}
+
+async function pickDevice(): Promise<string> {
+  const ready = (await adbDevices()).filter(d => d.state === 'device').map(d => d.serial)
+  if (wantedSerial) {
+    if (ready.includes(wantedSerial) && (await bootCompleted(wantedSerial))) return wantedSerial
+    const starting = [...booting].find(([, serial]) => serial === wantedSerial)
+    if (starting) throw new Waiting(`Démarrage de ${await avdLabel(starting[0])}… (une à deux minutes)`)
+    const name = labels.get(wantedSerial) ?? wantedSerial
+    if (!ready.includes(wantedSerial) && !(await adbDevices()).some(d => d.serial === wantedSerial)) {
+      throw new Waiting(`${name} est éteint ou débranché. Rallume-le, ou choisis un autre appareil avec le bouton en haut à droite.`)
+    }
+    throw new Waiting(`En attente de ${name}…`)
+  }
   if (ready.length === 0) throw new Error('Aucun appareil Android trouvé. Lance un émulateur ou branche un téléphone.')
   return ready[0]!
+}
+
+function switchTo(serial: string, message: string) {
+  wantedSerial = serial
+  switching = true
+  setStatus({ state: 'connecting', message })
+  session?.stop()
+  wakeLoop()
+}
+
+async function select(id: string) {
+  if (id.startsWith('avd:')) {
+    const avd = id.slice(4)
+    if (!(await listAvds()).includes(avd)) throw new Error('Émulateur inconnu')
+    const attached = await adbDevices()
+    for (const d of attached) {
+      if (d.serial.startsWith('emulator-') && (await runningAvdName(d.serial)) === avd) {
+        return switchTo(d.serial, `Connexion à ${await avdLabel(avd)}…`)
+      }
+    }
+    const alreadyStarting = booting.get(avd)
+    if (alreadyStarting) return switchTo(alreadyStarting, `Démarrage de ${await avdLabel(avd)}… (une à deux minutes)`)
+    // Un port pair libre fixe le numéro de série (emulator-<port>) avant même le démarrage.
+    // ponytail: ne regarde que les émulateurs connus d'adb, pas un autre programme sur ce port
+    const used = new Set(attached.map(d => d.serial))
+    let port = 5554
+    while (used.has(`emulator-${port}`) && port < 5682) port += 2
+    // Lancé à part : l'émulateur continue de tourner si le pont s'arrête.
+    spawn(EMULATOR, ['-avd', avd, '-port', String(port), '-no-window', '-no-boot-anim'], { detached: true, stdio: 'ignore' }).unref()
+    booting.set(avd, `emulator-${port}`)
+    return switchTo(`emulator-${port}`, `Démarrage de ${await avdLabel(avd)}… (une à deux minutes)`)
+  }
+  const device = (await listDevices()).find(d => d.id === id)
+  if (!device || device.state === 'blocked') throw new Error(device?.detail ?? 'Appareil introuvable')
+  switchTo(id, `Connexion à ${device.label}…`)
 }
 
 async function startSession(): Promise<void> {
   if (!SERVER_JAR) throw new Error('scrcpy-server introuvable. Installe scrcpy : brew install scrcpy')
   const version = await scrcpyVersion()
   const serial = await pickDevice()
+  for (const [avd, s] of booting) if (s === serial) booting.delete(avd)
   const adb = (...args: string[]) => run([ADB, '-s', serial, ...args])
+  const avd = serial.startsWith('emulator-') ? await runningAvdName(serial) : undefined
+  const label = avd ? await avdLabel(avd) : (await adbDevices()).find(d => d.serial === serial)?.model ?? serial
 
-  setStatus({ state: 'connecting', message: `Connexion à ${serial}…` })
+  labels.set(serial, label)
+  setStatus({ state: 'connecting', message: `Connexion à ${label}…` })
   await adb('push', SERVER_JAR, '/data/local/tmp/scrcpy-server.jar')
 
   const scid = Math.floor(Math.random() * 0x7fffffff).toString(16).padStart(8, '0')
@@ -228,9 +369,8 @@ async function startSession(): Promise<void> {
   current.control.setNoDelay(true)
 
   const head = await withTimeout(videoReader.read(68), 5000, 'L’appareil ne répond plus.')
-  const deviceName = head.subarray(0, 64).toString('utf8').replace(/\0[\s\S]*$/, '')
   if (head.readUInt32BE(64) !== 0x68323634) throw new Error('Codec vidéo inattendu (H.264 attendu)')
-  setStatus({ state: 'connected', device: deviceName, serial })
+  setStatus({ state: 'connected', device: label, serial })
 
   readDeviceMessages(current.control)
   await relayVideo(videoReader)
@@ -293,17 +433,24 @@ async function readDeviceMessages(control: Socket) {
 // téléphone rebranché, etc.
 async function keepConnected() {
   for (;;) {
+    switching = false
     try {
       await startSession()
       setStatus({ state: 'connecting', message: 'Appareil déconnecté, nouvelle tentative…' })
     } catch (error) {
-      setStatus({ state: 'error', message: (error as Error).message })
+      if (error instanceof Waiting) setStatus({ state: 'connecting', message: error.message })
+      else if (!switching) setStatus({ state: 'error', message: (error as Error).message })
     }
     session?.stop()
     session = null
     lastSessionPacket = null
     lastConfigPacket = null
-    await sleep(2000)
+    if (switching) continue // l'utilisateur a choisi un autre appareil : on y va tout de suite
+    // Attend 2 s, ou moins si l'utilisateur choisit un autre appareil entre-temps.
+    await new Promise<void>(resolve => {
+      wakeLoop = resolve
+      setTimeout(resolve, 2000)
+    })
   }
 }
 
@@ -401,8 +548,10 @@ Bun.serve<{ needsKeyFrame: boolean; hasFocus: boolean }, never>({
           sendControl(data) // message de contrôle scrcpy déjà encodé par la page
           return
         }
-        const cmd = JSON.parse(data) as { type?: string; value?: unknown } | null
+        const cmd = JSON.parse(data) as { type?: string; value?: unknown; id?: unknown } | null
         if (cmd?.type === 'focus') ws.data.hasFocus = cmd.value === true
+        if (cmd?.type === 'devices') ws.send(JSON.stringify({ type: 'devices', list: await listDevices(), current: wantedSerial ?? session?.serial ?? null }))
+        if (cmd?.type === 'select' && typeof cmd.id === 'string') await select(cmd.id)
         if (cmd?.type === 'rotate') await rotate()
         if (cmd?.type === 'screenshot') ws.send(JSON.stringify({ type: 'toast', message: 'Capture enregistrée sur le Bureau', file: await screenshot() }))
       } catch (error) {

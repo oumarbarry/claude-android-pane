@@ -12,9 +12,9 @@ Même principe qu'Android Studio : l'émulateur tourne sans fenêtre et un petit
 
 ## Lancer
 
-1. Démarrer un émulateur (ou brancher un téléphone avec le débogage USB activé).
-2. Lancer le pont : `bun viewer/server.ts`
-3. Ouvrir `http://localhost:8790` dans le panneau navigateur de Claude Desktop. Avec le fichier `.claude/launch.json` fourni, Claude l'ouvre tout seul quand on lui demande « ouvre le téléphone Android ».
+1. Lancer le pont : `bun viewer/server.ts`
+2. Ouvrir `http://localhost:8790` dans le panneau navigateur de Claude Desktop. Avec le fichier `.claude/launch.json` fourni, Claude l'ouvre tout seul quand on lui demande « ouvre le téléphone Android ».
+3. Choisir l'appareil avec le premier bouton de la barre de droite. Le menu liste les émulateurs créés dans Android Studio, allumés ou éteints, et les téléphones branchés. Choisir un émulateur éteint le démarre sans fenêtre : il reste allumé quand on ferme le pont.
 
 ## Commandes
 
@@ -28,12 +28,12 @@ Même principe qu'Android Studio : l'émulateur tourne sans fenêtre et un petit
 | ⌘ V | Colle le presse-papiers du Mac dans le téléphone |
 | ⌘ +, ⌘ −, ⌘ 0, pincement | Zoom, ajuster à l'espace |
 
-Copier du texte sur le téléphone le met aussi dans le presse-papiers du Mac, seulement pendant que la page du téléphone est au premier plan. La barre de droite reprend celle de l'émulateur : marche/arrêt, volume, rotation, capture d'écran (enregistrée sur le Bureau), notifications, retour, accueil, apps récentes, zoom.
+Copier du texte sur le téléphone le met aussi dans le presse-papiers du Mac, seulement pendant que la page du téléphone est au premier plan. La barre de droite reprend celle de l'émulateur : choix de l'appareil, marche/arrêt, volume, rotation, capture d'écran (enregistrée sur le Bureau), notifications, retour, accueil, apps récentes, zoom.
 
 ## Variables utiles
 
 - `PORT` : port du pont (8790 par défaut)
-- `ANDROID_SERIAL` : quel appareil afficher quand plusieurs sont branchés
+- `ANDROID_SERIAL` : l'appareil affiché au démarrage du pont (sinon le premier prêt)
 - `ADB`, `SCRCPY_SERVER_PATH` : chemins si les outils ne sont pas aux emplacements habituels
 
 ## Bon à savoir
@@ -52,3 +52,7 @@ La première version, gardée sur la branche `pane-only`, était un mod Claude C
 - **Pas d'accès au HTML.** Antigravity intègre l'émulateur parce qu'il modifie son propre code. Un mod ne touche pas au HTML de Claude Desktop.
 
 Le panneau navigateur de Claude Desktop, lui, affiche une vraie page web : la vidéo est décodée par le navigateur (WebCodecs), la souris et le clavier arrivent tels quels. D'où cette version.
+
+## Idées pour plus tard
+
+- Créer un émulateur depuis le menu (il faut souvent télécharger une image système d'environ 1,5 Go).
