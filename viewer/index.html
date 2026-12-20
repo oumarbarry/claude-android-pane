@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Android</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f2f2f0;
+    --panel: #ffffff;
+    --line: #e2e2de;
+    --ink: #1d1d1b;
+    --muted: #6d6d68;
+    --hover: #ececea;
+    --accent: #1e6b52;
+    --bezel: #111113;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #19191b;
+      --panel: #242427;
+      --line: #333337;
+      --ink: #ececec;
+      --muted: #9a9aa0;
+      --hover: #303034;
+      --accent: #5fbf98;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    display: flex;
+    background: var(--bg);
+    color: var(--ink);
+    font: 13px/1.4 system-ui, -apple-system, sans-serif;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  /* ---------- Le téléphone */
+  #stage {
+    flex: 1;
+    min-width: 0;
+    overflow: auto;
+    display: grid;
+    padding: 16px;
+  }
+  #phone {
+    margin: auto;
+    position: relative;
+    background: var(--bezel);
+    padding: var(--bezel-width, 8px);
+    border-radius: var(--radius, 36px);
+    box-shadow: 0 1px 2px rgb(0 0 0 / .2), 0 12px 32px rgb(0 0 0 / .18);
+  }
+  #screen {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: calc(var(--radius, 36px) - var(--bezel-width, 8px));
+    background: #000;
+    outline: none;
+    touch-action: none;
+    cursor: default;
+  }
+  #overlay {
+    position: absolute;
+    inset: var(--bezel-width, 8px);
+    border-radius: calc(var(--radius, 36px) - var(--bezel-width, 8px));
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    text-align: center;
+    color: #d6d6d6;
+    background: #000;
+    font-size: 14px;
+  }
+  #overlay[hidden] { display: none; }
+  #overlay .spinner {
+    width: 22px; height: 22px; margin: 0 auto 12px;
+    border: 2px solid #444; border-top-color: #ddd; border-radius: 50%;
+    animation: spin .9s linear infinite;
+  }
+  #overlay.error .spinner { display: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---------- La barre d'outils, à droite comme celle de l'émulateur */
+  #tools {
+    flex: none;
+    width: 52px;
+    margin: 16px 16px 16px 0;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    align-self: flex-start;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+  }
+  #tools hr { width: 70%; border: 0; border-top: 1px solid var(--line); margin: 5px auto; }
+  #tools button {
+    position: relative;
+    width: 38px; height: 38px;
+    display: grid; place-items: center;
+    border: 0; border-radius: 8px;
+    background: none;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  #tools button:hover { background: var(--hover); }
+  #tools button:active { transform: scale(.94); }
+  #tools button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  #tools button:disabled { opacity: .35; cursor: default; background: none; }
+  #tools svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  #zoom-label { text-align: center; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; padding: 2px 0; }
+  /* Champ invisible posé sur l'écran : il reçoit la frappe, les accents, les
+     emoji et les méthodes de saisie (chinois, japonais...), puis la relaie. */
+  #keys {
+    position: absolute; left: 50%; top: 50%;
+    width: 1px; height: 1px; padding: 0; border: 0;
+    opacity: 0; resize: none; overflow: hidden;
+    pointer-events: none;
+  }
+
+  /* Infobulle à gauche du bouton */
+  #tools button[data-tip]:hover::after {
+    content: attr(data-tip);
+    position: absolute;
+    right: calc(100% + 10px);
+    top: 50%; transform: translateY(-50%);
+    white-space: nowrap;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: var(--ink); color: var(--bg);
+    font-size: 12px;
+    pointer-events: none;
+  }
+
+  #toast {
+    position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
+    padding: 8px 14px; border-radius: 8px;
+    background: var(--ink); color: var(--bg);
+    opacity: 0; transition: opacity .2s; pointer-events: none;
+  }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<main id="stage">
+  <div id="phone">
+    <canvas id="screen" aria-label="Écran du téléphone"></canvas>
+    <textarea id="keys" aria-label="Clavier du téléphone" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
+    <div id="overlay"><div><div class="spinner"></div><div id="overlay-text">Connexion…</div></div></div>
+  </div>
+</main>
+
+<aside id="tools" aria-label="Commandes du téléphone">
+  <button data-key="26" data-tip="Marche / arrêt" aria-label="Marche / arrêt">
+    <svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg>
+  </button>
+  <button data-key="24" data-tip="Volume +" aria-label="Volume plus">
+    <svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 12h5M18.5 9.5v5"/></svg>
+  </button>
+  <button data-key="25" data-tip="Volume −" aria-label="Volume moins">
+    <svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 12h5"/></svg>
+  </button>
+  <button data-action="rotate" data-tip="Pivoter" aria-label="Pivoter">
+    <svg viewBox="0 0 24 24"><rect x="8" y="3" width="10" height="16" rx="2"/><path d="M3 14a8 8 0 0 0 6 6.5"/><path d="M3 18v-4h4"/></svg>
+  </button>
+  <button data-action="screenshot" data-tip="Capture d’écran (Bureau)" aria-label="Capture d’écran">
+    <svg viewBox="0 0 24 24"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2l1.5-2h6l1.5 2h2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="12.5" r="3.5"/></svg>
+  </button>
+  <button data-action="notifications" data-tip="Notifications" aria-label="Notifications">
+    <svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>
+  </button>
+  <hr>
+  <button data-key="4" data-tip="Retour (clic droit)" aria-label="Retour">
+    <svg viewBox="0 0 24 24"><path d="M16 5v14L6 12z"/></svg>
+  </button>
+  <button data-key="3" data-tip="Accueil (clic molette)" aria-label="Accueil">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/></svg>
+  </button>
+  <button data-key="187" data-tip="Apps récentes" aria-label="Apps récentes">
+    <svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>
+  </button>
+  <hr>
+  <button data-action="zoom-in" data-tip="Agrandir (⌘ +)" aria-label="Agrandir">
+    <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M8 10.5h5M10.5 8v5"/></svg>
+  </button>
+  <div id="zoom-label" aria-live="polite">Ajusté</div>
+  <button data-action="zoom-out" data-tip="Réduire (⌘ −)" aria-label="Réduire">
+    <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M8 10.5h5"/></svg>
+  </button>
+  <button data-action="zoom-fit" data-tip="Ajuster à l’espace (⌘ 0)" aria-label="Ajuster à l’espace">
+    <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+  </button>
+</aside>
+
+<div id="toast" role="status"></div>
+
+<script>
+// ---------- Messages de contrôle scrcpy (voir app/src/control_msg.c)
+
+const MSG = { KEYCODE: 0, TEXT: 1, TOUCH: 2, SCROLL: 3, EXPAND_NOTIFICATIONS: 5, COLLAPSE_PANELS: 7, SET_CLIPBOARD: 9, RESET_VIDEO: 17 }
+const FINGER = 0xFFFFFFFFFFFFFFFEn // identifiant « doigt » : les apps voient un vrai toucher
+const TOUCH = { DOWN: 0, UP: 1, MOVE: 2 }
+
+function keycodeMsg(action, keycode, meta = 0) {
+  const b = new DataView(new ArrayBuffer(14))
+  b.setUint8(0, MSG.KEYCODE); b.setUint8(1, action); b.setUint32(2, keycode); b.setUint32(6, 0); b.setUint32(10, meta)
+  return b.buffer
+}
+function textMsg(text) {
+  const bytes = new TextEncoder().encode(text)
+  const b = new Uint8Array(5 + bytes.length)
+  b[0] = MSG.TEXT
+  new DataView(b.buffer).setUint32(1, bytes.length)
+  b.set(bytes, 5)
+  return b.buffer
+}
+// Colle un texte via le presse-papiers du téléphone (emoji, écritures non latines).
+function pasteMsg(text) {
+  const bytes = new TextEncoder().encode(text)
+  const b = new Uint8Array(14 + bytes.length)
+  const dv = new DataView(b.buffer)
+  b[0] = MSG.SET_CLIPBOARD
+  dv.setBigUint64(1, 0n)
+  b[9] = 1 // coller aussitôt
+  dv.setUint32(10, bytes.length)
+  b.set(bytes, 14)
+  return b.buffer
+}
+function writePosition(dv, at, x, y) {
+  dv.setInt32(at, x); dv.setInt32(at + 4, y); dv.setUint16(at + 8, video.width); dv.setUint16(at + 10, video.height)
+}
+function touchMsg(action, x, y) {
+  const b = new DataView(new ArrayBuffer(32))
+  b.setUint8(0, MSG.TOUCH); b.setUint8(1, action); b.setBigUint64(2, FINGER)
+  writePosition(b, 10, x, y)
+  b.setUint16(22, action === TOUCH.UP ? 0 : 0xFFFF) // pression
+  b.setUint32(24, 0); b.setUint32(28, 0)
+  return b.buffer
+}
+function scrollMsg(x, y, h, v) {
+  const fixed = f => Math.max(-0x8000, Math.min(0x7FFF, Math.round(Math.max(-1, Math.min(1, f / 16)) * 0x8000)))
+  const b = new DataView(new ArrayBuffer(21))
+  b.setUint8(0, MSG.SCROLL)
+  writePosition(b, 1, x, y)
+  b.setInt16(13, fixed(h)); b.setInt16(15, fixed(v)); b.setUint32(17, 0)
+  return b.buffer
+}
+
+// ---------- Connexion au pont
+
+const canvas = document.getElementById('screen')
+const ctx = canvas.getContext('2d')
+const phone = document.getElementById('phone')
+const overlay = document.getElementById('overlay')
+const overlayText = document.getElementById('overlay-text')
+const keys = document.getElementById('keys')
+const video = { width: 0, height: 0 }
+let ws = null
+let connected = false
+
+function send(data) {
+  if (ws?.readyState === WebSocket.OPEN) ws.send(data)
+}
+
+function showStatus(s) {
+  connected = s.state === 'connected'
+  document.title = connected ? s.device : 'Android'
+  overlay.classList.toggle('error', s.state === 'error')
+  if (!connected) {
+    overlay.hidden = false
+    overlayText.textContent = s.message
+  }
+  for (const b of document.querySelectorAll('#tools button[data-key], #tools button[data-action="rotate"], #tools button[data-action="screenshot"], #tools button[data-action="notifications"]'))
+    b.disabled = !connected
+}
+
+function connectBridge() {
+  ws = new WebSocket(`ws://${location.host}/ws`)
+  ws.binaryType = 'arraybuffer'
+  ws.onopen = reportFocus
+  ws.onmessage = e => {
+    if (typeof e.data !== 'string') return onPacket(e.data)
+    const msg = JSON.parse(e.data)
+    if (msg.type === 'status') showStatus(msg)
+    if (msg.type === 'toast') toast(msg.message)
+  }
+  ws.onclose = () => {
+    showStatus({ state: 'error', message: 'Le pont local est arrêté. Relance-le : bun viewer/server.ts' })
+    resetDecoder()
+    setTimeout(connectBridge, 1000)
+  }
+}
+
+// ---------- Décodage vidéo (WebCodecs)
+
+let decoder = null
+let codec = null
+let pendingConfig = null
+let needKeyFrame = true
+
+function codecFromConfig(data) {
+  // Cherche le NAL SPS (type 7) : profil, contraintes et niveau donnent « avc1.PPCCLL ».
+  for (let i = 0; i + 6 < data.length; i++) {
+    if (data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 1 && (data[i + 3] & 0x1F) === 7) {
+      const hex = n => n.toString(16).padStart(2, '0')
+      return `avc1.${hex(data[i + 4])}${hex(data[i + 5])}${hex(data[i + 6])}`
+    }
+  }
+  return null
+}
+
+// Au plus une demande d'image clé par seconde : un flux abîmé ne doit pas
+// déclencher une boucle de demandes.
+let lastKeyFrameAsk = 0
+function askKeyFrame() {
+  if (Date.now() - lastKeyFrameAsk < 1000) return
+  lastKeyFrameAsk = Date.now()
+  send(Uint8Array.of(MSG.RESET_VIDEO))
+}
+
+function resetDecoder() {
+  if (decoder && decoder.state !== 'closed') decoder.close()
+  decoder = null
+  codec = null
+  needKeyFrame = true
+}
+
+function configure(nextCodec) {
+  resetDecoder()
+  codec = nextCodec
+  decoder = new VideoDecoder({
+    output: frame => {
+      if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
+        canvas.width = frame.displayWidth
+        canvas.height = frame.displayHeight
+      }
+      ctx.drawImage(frame, 0, 0)
+      frame.close()
+      if (!overlay.hidden && connected) overlay.hidden = true
+    },
+    error: () => {
+      resetDecoder()
+      askKeyFrame()
+    },
+  })
+  decoder.configure({ codec, optimizeForLatency: true })
+}
+
+function onPacket(buffer) {
+  const head = new DataView(buffer)
+  const flags = head.getUint8(0)
+  if (flags & 0x80) { // nouvelle session : taille de la vidéo (rotation)
+    setVideoSize(head.getUint32(4), head.getUint32(8))
+    needKeyFrame = true
+    return
+  }
+  const data = new Uint8Array(buffer, 12)
+  const isConfig = flags & 0x40
+  const isKey = flags & 0x20
+  if (isConfig) {
+    pendingConfig = data.slice()
+    const next = codecFromConfig(pendingConfig)
+    if (next && (next !== codec || !decoder || decoder.state !== 'configured')) configure(next)
+    return
+  }
+  if (!decoder || decoder.state !== 'configured') return
+  if (needKeyFrame && !isKey) return
+  // Décodage en retard (onglet en arrière-plan, machine chargée) : on jette
+  // plutôt que d'empiler, et on repart de la prochaine image clé.
+  if (decoder.decodeQueueSize > 30) {
+    needKeyFrame = true
+    pendingConfig = null
+    return askKeyFrame()
+  }
+  needKeyFrame = false
+  let payload = data
+  if (pendingConfig) { // scrcpy joint la configuration au paquet suivant
+    payload = new Uint8Array(pendingConfig.length + data.length)
+    payload.set(pendingConfig)
+    payload.set(data, pendingConfig.length)
+    pendingConfig = null
+  }
+  const pts = Number(head.getBigUint64(0) & 0x1FFFFFFFFFFFFFFFn)
+  decoder.decode(new EncodedVideoChunk({ type: isKey ? 'key' : 'delta', timestamp: pts, data: payload }))
+}
+
+// ---------- Taille et zoom
+
+const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2] // 1 = ajusté à l'espace disponible
+let zoom = 1
+
+function setVideoSize(w, h) {
+  video.width = w
+  video.height = h
+  layout()
+}
+
+function layout() {
+  const stage = document.getElementById('stage')
+  const w = video.width || 9, h = video.height || 20
+  const bezel = 8
+  const availW = stage.clientWidth - 32 - 2 * bezel
+  const availH = stage.clientHeight - 32 - 2 * bezel
+  const fit = Math.min(availW / w, availH / h)
+  const width = Math.max(80, w * fit * zoom)
+  const height = Math.max(80, h * fit * zoom)
+  phone.style.width = `${width + 2 * bezel}px`
+  phone.style.height = `${height + 2 * bezel}px`
+  phone.style.setProperty('--bezel-width', `${bezel}px`)
+  phone.style.setProperty('--radius', `${Math.round(Math.min(width, height) * 0.05) + bezel}px`)
+  document.getElementById('zoom-label').textContent = zoom === 1 ? 'Ajusté' : `${Math.round(zoom * 100)} %`
+}
+
+function setZoom(next) {
+  zoom = next
+  layout()
+}
+function stepZoom(dir) {
+  const i = ZOOMS.indexOf(zoom)
+  setZoom(ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, i + dir))])
+}
+new ResizeObserver(layout).observe(document.getElementById('stage'))
+
+// ---------- Souris et trackpad -> doigt
+
+function toDevice(e) {
+  const r = canvas.getBoundingClientRect()
+  const x = Math.round(((e.clientX - r.left) / r.width) * video.width)
+  const y = Math.round(((e.clientY - r.top) / r.height) * video.height)
+  return [Math.max(0, Math.min(video.width - 1, x)), Math.max(0, Math.min(video.height - 1, y))]
+}
+
+let fingerDown = false
+canvas.addEventListener('pointerdown', e => {
+  e.preventDefault() // garde le clavier sur le champ invisible
+  keys.focus({ preventScroll: true })
+  if (!connected || !video.width) return
+  if (e.button === 2) return pressKey(4) // clic droit : retour
+  if (e.button === 1) { e.preventDefault(); return pressKey(3) } // clic molette : accueil
+  if (e.button !== 0) return
+  canvas.setPointerCapture(e.pointerId)
+  fingerDown = true
+  send(touchMsg(TOUCH.DOWN, ...toDevice(e)))
+})
+canvas.addEventListener('pointermove', e => {
+  if (fingerDown) send(touchMsg(TOUCH.MOVE, ...toDevice(e)))
+})
+const lift = e => {
+  if (!fingerDown) return
+  fingerDown = false
+  send(touchMsg(TOUCH.UP, ...toDevice(e)))
+}
+canvas.addEventListener('pointerup', lift)
+canvas.addEventListener('pointercancel', lift)
+canvas.addEventListener('contextmenu', e => e.preventDefault())
+canvas.addEventListener('wheel', e => {
+  e.preventDefault()
+  if (!connected || !video.width) return
+  if (e.ctrlKey) return stepZoom(e.deltaY < 0 ? 1 : -1) // pincement du trackpad
+  const unit = e.deltaMode === 1 ? 1 : 1 / 40 // lignes ou pixels
+  send(scrollMsg(...toDevice(e), -e.deltaX * unit, -e.deltaY * unit))
+}, { passive: false })
+
+// ---------- Clavier
+
+const KEYS = {
+  Enter: 66, Backspace: 67, Delete: 112, Tab: 61, Escape: 4,
+  ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22,
+  Home: 122, End: 123, PageUp: 92, PageDown: 93,
+}
+
+function pressKey(code) {
+  send(keycodeMsg(0, code))
+  send(keycodeMsg(1, code))
+}
+
+document.addEventListener('keydown', e => {
+  const cmd = e.metaKey || e.ctrlKey
+  if (cmd && (e.key === '=' || e.key === '+')) { e.preventDefault(); return stepZoom(1) }
+  if (cmd && e.key === '-') { e.preventDefault(); return stepZoom(-1) }
+  if (cmd && e.key === '0') { e.preventDefault(); return setZoom(1) }
+})
+
+// Touches spéciales : envoyées comme des touches Android.
+keys.addEventListener('keydown', e => {
+  if (!connected || e.isComposing) return
+  const cmd = e.metaKey || e.ctrlKey
+  if (cmd) return
+  if (KEYS[e.key] !== undefined) { e.preventDefault(); pressKey(KEYS[e.key]) }
+})
+
+// Texte : ce que le champ reçoit est tapé sur le téléphone, puis le champ est vidé.
+// L'injection de touches d'Android ne connaît que les caractères de son clavier
+// virtuel (latin avec accents) : le reste passe par le presse-papiers.
+function flushText(text) {
+  if (connected && text) send(/[^\u0000-\u00ff]/.test(text) ? pasteMsg(text) : textMsg(text))
+  keys.value = ''
+}
+let lastComposed = null
+keys.addEventListener('input', e => {
+  if (e.isComposing) return // saisie en cours (accent mort, méthode de saisie)
+  // Certains navigateurs renvoient le texte composé une deuxième fois après la fin.
+  if (lastComposed !== null && e.data === lastComposed) { lastComposed = null; keys.value = ''; return }
+  flushText(e.data ?? keys.value)
+})
+// ⌘ V : le texte du presse-papiers du Mac est collé sur le téléphone.
+keys.addEventListener('paste', e => {
+  e.preventDefault()
+  const text = e.clipboardData?.getData('text/plain')
+  if (connected && text) send(pasteMsg(text))
+})
+
+// Le pont ne recopie le presse-papiers du téléphone sur le Mac que pendant
+// que tu es sur cette page.
+const reportFocus = () => send(JSON.stringify({ type: 'focus', value: document.hasFocus() }))
+window.addEventListener('focus', reportFocus)
+window.addEventListener('blur', reportFocus)
+
+keys.addEventListener('compositionend', e => {
+  lastComposed = e.data
+  flushText(e.data)
+})
+
+// ---------- Barre d'outils
+
+const ACTIONS = {
+  rotate: () => send(JSON.stringify({ type: 'rotate' })),
+  notifications: () => send(Uint8Array.of(MSG.EXPAND_NOTIFICATIONS)),
+  screenshot: () => send(JSON.stringify({ type: 'screenshot' })),
+  'zoom-in': () => stepZoom(1),
+  'zoom-out': () => stepZoom(-1),
+  'zoom-fit': () => setZoom(1),
+}
+document.getElementById('tools').addEventListener('click', e => {
+  const b = e.target.closest('button')
+  if (!b) return
+  if (b.dataset.key) pressKey(Number(b.dataset.key))
+  else ACTIONS[b.dataset.action]?.()
+  keys.focus({ preventScroll: true }) // le clavier reste sur le téléphone
+})
+
+let toastTimer
+function toast(message) {
+  const t = document.getElementById('toast')
+  t.textContent = message
+  t.classList.add('show')
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2500)
+}
+
+if (!('VideoDecoder' in window)) {
+  showStatus({ state: 'error', message: 'Ce navigateur ne sait pas décoder la vidéo (WebCodecs manquant).' })
+} else {
+  layout()
+  connectBridge()
+  keys.focus({ preventScroll: true })
+}
+</script>
+</body>
+</html>

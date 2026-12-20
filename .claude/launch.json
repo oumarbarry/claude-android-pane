@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "android",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": ["viewer/server.ts"],
+      "port": 8790
+    }
+  ]
+}

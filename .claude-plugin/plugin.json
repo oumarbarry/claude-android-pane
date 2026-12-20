@@ -1,1 +1,0 @@
-{ "name": "android-pane", "version": "0.1.0", "description": "Affiche et pilote l'émulateur Android dans un panneau à côté de la conversation", "types": "./types/index.d.ts" }
