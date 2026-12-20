@@ -62,8 +62,11 @@ export const register: Register = on => {
       const [w = 1080, h = 2400] = (size.stdout.match(/(\d+)x(\d+)\s*$/)?.slice(1) ?? ['1080', '2400']).map(Number)
       await adb('tap', String(Math.round((w * px) / 100)), String(Math.round((h * py) / 100)))
     }
-    // adb input text needs spaces as %s
-    const type = (text: string) => adb('text', text.replace(/ /g, '%s'))
+    // adb shell hands its arguments to the phone's shell: quote the text so
+    // characters like ; $ ' stay text instead of running as commands.
+    // `input text` also wants spaces written as %s.
+    const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
+    const type = (text: string) => adb('text', shellQuote(text.replace(/ /g, '%s')))
     const swipe = (fromY: number, toY: number) => () =>
       adb('swipe', '540', String(fromY), '540', String(toY), '250')
 
