@@ -3,8 +3,6 @@ import type { Register } from 'claude-code'
 
 const PANE = 'android'
 const ADB = 'adb' // adb doit être dans le PATH (platform-tools d'Android)
-// ponytail: one fixed temp file, fine while only one session shows the pane
-const SHOT = '/tmp/claude-android-pane.png'
 
 const frame = atom({ plugin: 'android-pane', key: 'frame' } as const, null)
 const isLive = atom({ plugin: 'android-pane', key: 'isLive' } as const, false)
@@ -21,7 +19,8 @@ export const register: Register = on => {
       if (!(await read($, isLive))) return
       const shot = await $.process.run([
         'sh', '-c',
-        `"${ADB}" exec-out screencap -p > ${SHOT} && sips -Z 900 ${SHOT} >/dev/null && base64 -i ${SHOT}`,
+        // a private temp dir per capture: no fixed path in the shared /tmp
+        `D=$(mktemp -d) && "${ADB}" exec-out screencap -p > "$D/s.png" && sips -Z 900 "$D/s.png" >/dev/null && base64 -i "$D/s.png"; S=$?; rm -rf "$D"; exit $S`,
       ])
       if (shot.exitCode !== 0) {
         await update($, error, () => shot.stderr.trim() || 'Aucun émulateur Android trouvé (adb devices est vide).')
