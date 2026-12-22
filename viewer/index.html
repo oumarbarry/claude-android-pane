@@ -174,6 +174,7 @@
   #devices .detail { grid-column: 1; font-size: 12px; color: var(--muted); }
   #devices .check { grid-row: 1 / span 2; grid-column: 2; justify-self: end; color: var(--accent); visibility: hidden; }
   #devices [aria-checked="true"] .check { visibility: visible; }
+  #devices hr { margin: 6px 4px; border: 0; border-top: 1px solid var(--line); }
   #devices .empty { margin: 4px 8px 8px; color: var(--muted); font-size: 12px; }
 
   #toast {
@@ -201,7 +202,7 @@
   </button>
   <div id="devices" role="menu" aria-label="Appareils" hidden></div>
   <hr>
-  <button data-key="26" data-tip="Marche / arrêt" aria-label="Marche / arrêt">
+  <button data-key="26" data-tip="Veille / réveil" aria-label="Veille / réveil">
     <svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg>
   </button>
   <button data-key="24" data-tip="Volume +" aria-label="Volume plus">
@@ -616,6 +617,20 @@ function renderDevices(list, current) {
     item.append(name, check, detail)
     devicesMenu.append(item)
   }
+  // Éteindre pour de bon (la veille, c'est le bouton juste en dessous).
+  // ponytail: émulateurs seulement, un vrai téléphone s'éteint à la main
+  const shown = list.find(d => d.id === current && d.state === 'on' && d.id.startsWith('emulator-'))
+  if (shown) {
+    devicesMenu.append(document.createElement('hr'))
+    const off = document.createElement('button')
+    off.setAttribute('role', 'menuitem')
+    off.dataset.shutdown = shown.id
+    const label = document.createElement('span')
+    label.className = 'name'
+    label.textContent = `Éteindre ${shown.label}`
+    off.append(label)
+    devicesMenu.append(off)
+  }
 }
 
 function toggleDevices(open = devicesMenu.hidden) {
@@ -630,6 +645,11 @@ function toggleDevices(open = devicesMenu.hidden) {
 }
 
 devicesMenu.addEventListener('click', e => {
+  const off = e.target.closest('button[data-shutdown]')
+  if (off) {
+    send(JSON.stringify({ type: 'shutdown', id: off.dataset.shutdown }))
+    return toggleDevices(false)
+  }
   const item = e.target.closest('button[data-id]')
   if (!item || item.disabled) return
   send(JSON.stringify({ type: 'select', id: item.dataset.id }))

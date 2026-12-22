@@ -14,7 +14,7 @@ Même principe qu'Android Studio : l'émulateur tourne sans fenêtre et un petit
 
 1. Lancer le pont : `bun viewer/server.ts`
 2. Ouvrir `http://localhost:8790` dans le panneau navigateur de Claude Desktop. Avec le fichier `.claude/launch.json` fourni, Claude l'ouvre tout seul quand on lui demande « ouvre le téléphone Android ».
-3. Choisir l'appareil avec le premier bouton de la barre de droite. Le menu liste les émulateurs créés dans Android Studio, allumés ou éteints, et les téléphones branchés. Choisir un émulateur éteint le démarre sans fenêtre : il reste allumé quand on ferme le pont.
+3. Choisir l'appareil avec le premier bouton de la barre de droite. Le menu liste les émulateurs créés dans Android Studio, allumés ou éteints, et les téléphones branchés. Choisir un émulateur éteint le démarre sans fenêtre : il reste allumé quand on ferme le pont. Le même menu propose « Éteindre » pour l'émulateur affiché ; le bouton marche/arrêt de la barre, lui, met seulement l'écran en veille.
 
 ## Commandes
 
@@ -28,7 +28,7 @@ Même principe qu'Android Studio : l'émulateur tourne sans fenêtre et un petit
 | ⌘ V | Colle le presse-papiers du Mac dans le téléphone |
 | ⌘ +, ⌘ −, ⌘ 0, pincement | Zoom, ajuster à l'espace |
 
-Copier du texte sur le téléphone le met aussi dans le presse-papiers du Mac, seulement pendant que la page du téléphone est au premier plan. La barre de droite reprend celle de l'émulateur : choix de l'appareil, marche/arrêt, volume, rotation, capture d'écran (enregistrée sur le Bureau), notifications, retour, accueil, apps récentes, zoom.
+Copier du texte sur le téléphone le met aussi dans le presse-papiers du Mac, seulement pendant que la page du téléphone est au premier plan. La barre de droite reprend celle de l'émulateur : choix de l'appareil, veille, volume, rotation, capture d'écran (enregistrée sur le Bureau), notifications, retour, accueil, apps récentes, zoom.
 
 ## Variables utiles
 

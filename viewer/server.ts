@@ -262,8 +262,16 @@ async function pickDevice(): Promise<string> {
     }
     throw new Waiting(`En attente de ${name}…`)
   }
-  if (ready.length === 0) throw new Error('Aucun appareil Android trouvé. Lance un émulateur ou branche un téléphone.')
+  if (ready.length === 0) throw new Waiting('Aucun appareil allumé. Choisis un émulateur avec le bouton en haut à droite, ou branche un téléphone.')
   return ready[0]!
+}
+
+// Éteint l'émulateur pour de bon (la veille passe par la touche marche/arrêt).
+async function shutdown(serial: string) {
+  if (!/^emulator-\d+$/.test(serial)) throw new Error('Seul un émulateur peut être éteint d’ici.')
+  const label = labels.get(serial) ?? serial
+  await run([ADB, '-s', serial, 'emu', 'kill'])
+  setStatus({ state: 'connecting', message: `${label} est éteint. Rallume-le depuis le bouton en haut à droite.` })
 }
 
 function switchTo(serial: string, message: string) {
@@ -553,6 +561,7 @@ Bun.serve<{ needsKeyFrame: boolean; hasFocus: boolean }, never>({
         if (cmd?.type === 'devices') ws.send(JSON.stringify({ type: 'devices', list: await listDevices(), current: wantedSerial ?? session?.serial ?? null }))
         if (cmd?.type === 'select' && typeof cmd.id === 'string') await select(cmd.id)
         if (cmd?.type === 'rotate') await rotate()
+        if (cmd?.type === 'shutdown' && typeof cmd.id === 'string') await shutdown(cmd.id)
         if (cmd?.type === 'screenshot') ws.send(JSON.stringify({ type: 'toast', message: 'Capture enregistrée sur le Bureau', file: await screenshot() }))
       } catch (error) {
         ws.send(JSON.stringify({ type: 'toast', message: (error as Error).message }))
