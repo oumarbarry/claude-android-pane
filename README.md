@@ -1,17 +1,21 @@
-# Claude Android Pane (version panneau)
+# Claude Android Pane (native pane version)
 
-Un mod Claude Code qui affiche l'écran d'un émulateur Android dans un panneau natif de Claude Desktop, avec des boutons Retour, Accueil, Apps et Glisser, un champ pour toucher un point de l'écran et un champ pour taper du texte.
+A Claude Code mod that shows an Android emulator's screen in a native Claude Desktop pane, with Back, Home, Apps and Swipe buttons, a field to touch a point on the screen and a field to type text.
 
-C'est la première version du projet. La branche `main` l'a remplacée par une vidéo cliquable dans le panneau navigateur de Claude Desktop.
+This is the first version of the project. The `main` branch replaced it with a clickable video in Claude Desktop's browser pane.
 
-## Les limites qui ont mené à la branche `main`
+## The limits that led to the `main` branch
 
-Elles viennent de l'interface des mods, pas du code de ce mod :
+They come from the mod interface, not from this mod's code:
 
-- **Des images, pas de vidéo.** Un mod n'affiche que des images fixes. Ce mod prend une capture toutes les 1,5 s et la renvoie en entier (environ 500 Ko). Claude Desktop remplace l'image d'un bloc, d'où un écran saccadé qui clignote.
-- **Pas de clic sur l'image.** L'élément image d'un mod ne reçoit pas la souris. Pour toucher l'écran, il faut écrire une position (« 50 90 » = milieu en bas) dans un champ.
-- **Commande pas toujours transmise.** Claude Desktop ne passe pas toujours `/emu-android` au mod. Le panneau s'ouvre donc tout seul au chargement.
+- **Images, not video.** A mod only shows still images. This mod takes a screenshot every 1.5 s and sends it whole (about 500 KB). Claude Desktop swaps the whole image, so the screen stutters and flickers.
+- **No clicks on the image.** A mod's image element does not receive the mouse. To touch the screen, you type a position ("50 90" = bottom center) into a field.
+- **The command does not always arrive.** Claude Desktop does not always pass `/emu-android` to the mod, so the pane also opens by itself when the mod loads.
 
-## Installer
+## Install
 
-Copier ce dossier dans le dossier des mods de la session, ou lancer Claude Code avec `--plugin-dir <ce dossier>`. Il faut un émulateur démarré et `adb` dans le `PATH` (il est dans le dossier `platform-tools` du SDK Android, par exemple `~/Library/Android/sdk/platform-tools` sur Mac).
+Copy this folder into the session's mods folder, or start Claude Code with `--plugin-dir <this folder>`. You need a running emulator and `adb` on your `PATH` (it lives in the Android SDK's `platform-tools` folder, for example `~/Library/Android/sdk/platform-tools` on a Mac).
+
+## License
+
+MIT
