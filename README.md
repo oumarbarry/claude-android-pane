@@ -1,58 +1,62 @@
 # Claude Android Pane
 
-Un téléphone Android dans Claude Desktop, à côté de la conversation : l'écran en vidéo fluide, et on clique, glisse et tape directement dessus.
+An Android phone inside Claude Desktop, next to the conversation: the screen as smooth video, and you click, swipe and type right on it.
 
-Même principe qu'Android Studio : l'émulateur tourne sans fenêtre et un petit pont local relaie son écran. Ici le pont s'appuie sur [scrcpy](https://github.com/Genymobile/scrcpy), donc ça marche aussi avec un vrai téléphone branché en USB.
+Same idea as Android Studio: the emulator runs without a window and a small local bridge relays its screen. The bridge is built on [scrcpy](https://github.com/Genymobile/scrcpy), so it also works with a real phone plugged in over USB.
 
-## Prérequis
+## Requirements
 
-- Android Studio (pour `adb` et l'émulateur), ou au moins les outils `platform-tools`
-- `scrcpy` : `brew install scrcpy`
+- Android Studio (for `adb` and the emulator), or at least the `platform-tools`
+- `scrcpy`: `brew install scrcpy`
 - [Bun](https://bun.sh)
 
-## Lancer
+## Run
 
-1. Lancer le pont : `bun viewer/server.ts`
-2. Ouvrir `http://localhost:8790` dans le panneau navigateur de Claude Desktop. Avec le fichier `.claude/launch.json` fourni, Claude l'ouvre tout seul quand on lui demande « ouvre le téléphone Android ».
-3. Choisir l'appareil avec le premier bouton de la barre de droite. Le menu liste les émulateurs créés dans Android Studio, allumés ou éteints, et les téléphones branchés. Choisir un émulateur éteint le démarre sans fenêtre : il reste allumé quand on ferme le pont. Le même menu propose « Éteindre » pour l'émulateur affiché ; le bouton marche/arrêt de la barre, lui, met seulement l'écran en veille.
+1. Start the bridge: `bun viewer/server.ts`
+2. Open `http://localhost:8790` in Claude Desktop's browser pane. With the provided `.claude/launch.json`, Claude opens it by itself when you ask it to "open the Android phone".
+3. Pick the device with the first button of the right toolbar. The menu lists the emulators created in Android Studio, running or not, and plugged-in phones. Picking a stopped emulator boots it without a window; it keeps running when the bridge stops. The same menu offers "Shut down" for the emulator on screen, while the toolbar's power button only puts the screen to sleep.
 
-## Commandes
+## Controls
 
-| Geste | Effet |
+| Gesture | Effect |
 | --- | --- |
-| Clic, glisser | Toucher, faire défiler |
-| Molette, trackpad | Défilement |
-| Clic droit | Retour |
-| Clic molette | Accueil |
-| Clavier | Tape dans le champ actif (accents compris) |
-| ⌘ V | Colle le presse-papiers du Mac dans le téléphone |
-| ⌘ +, ⌘ −, ⌘ 0, pincement | Zoom, ajuster à l'espace |
+| Click, drag | Touch, scroll |
+| Mouse wheel, trackpad | Scroll |
+| Right click | Back |
+| Middle click | Home |
+| Keyboard | Types into the focused field (accents included) |
+| ⌘ V | Pastes the Mac clipboard into the phone |
+| ⌘ +, ⌘ −, ⌘ 0, pinch | Zoom, fit to the available space |
 
-Copier du texte sur le téléphone le met aussi dans le presse-papiers du Mac, seulement pendant que la page du téléphone est au premier plan. La barre de droite reprend celle de l'émulateur : choix de l'appareil, veille, volume, rotation, capture d'écran (enregistrée sur le Bureau), notifications, retour, accueil, apps récentes, zoom.
+Copying text on the phone also puts it in the Mac clipboard, only while the phone page is in front. The right toolbar mirrors the emulator's: device picker, sleep, volume, rotation, screenshot (saved to the Desktop), notifications, back, home, recent apps, zoom.
 
-## Variables utiles
+## Environment variables
 
-- `PORT` : port du pont (8790 par défaut)
-- `ANDROID_SERIAL` : l'appareil affiché au démarrage du pont (sinon le premier prêt)
-- `ADB`, `SCRCPY_SERVER_PATH` : chemins si les outils ne sont pas aux emplacements habituels
+- `PORT`: bridge port (8790 by default)
+- `ANDROID_SERIAL`: the device shown when the bridge starts (otherwise the first one ready)
+- `ADB`, `SCRCPY_SERVER_PATH`: paths, if the tools are not in their usual locations
 
-## Bon à savoir
+## Good to know
 
-- Image système Android 16 avec le profil Pixel 7 : la barre d'état peut être rognée en haut (l'heure coupée). Solution : `adb shell cmd overlay disable com.android.internal.emulation.pixel_7` puis `adb shell cmd overlay disable com.android.systemui.emulation.pixel_7`.
-- Le pont n'écoute que sur `127.0.0.1`. Il refuse les pages d'autres sites, y compris celles qui font pointer leur nom de domaine vers ta machine.
-- Un programme qui tourne sur ton Mac peut voir et piloter le téléphone à travers le pont. C'est déjà le cas avec `adb` lui-même, qui n'a aucune authentification en local : le pont n'ouvre pas de porte de plus.
-- Le presse-papiers du téléphone ne remplace celui du Mac que pendant que tu es sur la page du téléphone, pour qu'une app Android ne puisse pas glisser un texte piégé dans ce que tu colles ailleurs.
+- Android 16 system image with the Pixel 7 profile: the status bar can be cropped at the top (the clock is cut off). Fix: `adb shell cmd overlay disable com.android.internal.emulation.pixel_7` then `adb shell cmd overlay disable com.android.systemui.emulation.pixel_7`.
+- The bridge only listens on `127.0.0.1`. It refuses pages from other sites, including sites that point their domain name at your machine (DNS rebinding).
+- A program running on your Mac can see and control the phone through the bridge. That is already true of `adb` itself, which has no local authentication: the bridge does not open a new door.
+- The phone clipboard only replaces the Mac clipboard while you are on the phone page, so an Android app cannot slip a trapped text into what you paste elsewhere.
 
-## Pourquoi le panneau navigateur et pas un panneau natif
+## Why the browser pane and not a native pane
 
-La première version, gardée sur la branche `pane-only`, était un mod Claude Code : un panneau natif de Claude Desktop. L'interface des mods l'a vite limitée :
+The first version, kept on the `pane-only` branch, was a Claude Code mod: a native Claude Desktop pane. The mod interface quickly limited it:
 
-- **Des images, pas de vidéo.** Un mod n'affiche que des images fixes. Pour suivre l'écran, il renvoie une capture entière (environ 500 Ko) à chaque changement, et Claude Desktop remplace l'image d'un bloc. Résultat : quelques images par seconde au mieux, et un écran qui clignote.
-- **Pas de clic sur l'image.** L'élément image d'un mod ne reçoit pas la souris. Le seul élément qui la reçoit (`Client`) ne sait pas dessiner d'image : il faudrait le poser par-dessus et deviner où tombe chaque pixel.
-- **Pas d'accès au HTML.** Antigravity intègre l'émulateur parce qu'il modifie son propre code. Un mod ne touche pas au HTML de Claude Desktop.
+- **Images, not video.** A mod only shows still images. To follow the screen, it sends a full screenshot (about 500 KB) on every change, and Claude Desktop swaps the whole image. The result: a few frames per second at best, and a flickering screen.
+- **No clicks on the image.** A mod's image element does not receive the mouse. The only element that does (`Client`) cannot draw an image: it would have to sit on top and guess where each pixel lands.
+- **No access to the HTML.** Antigravity embeds the emulator because it changes its own code. A mod cannot touch Claude Desktop's HTML.
 
-Le panneau navigateur de Claude Desktop, lui, affiche une vraie page web : la vidéo est décodée par le navigateur (WebCodecs), la souris et le clavier arrivent tels quels. D'où cette version.
+Claude Desktop's browser pane shows a real web page: the video is decoded by the browser (WebCodecs), and mouse and keyboard events arrive as they are. Hence this version.
 
-## Idées pour plus tard
+## Ideas for later
 
-- Créer un émulateur depuis le menu (il faut souvent télécharger une image système d'environ 1,5 Go).
+- Create an emulator from the menu (it often needs a system image download of about 1.5 GB).
+
+## License
+
+MIT
